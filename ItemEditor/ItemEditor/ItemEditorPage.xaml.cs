@@ -24,7 +24,10 @@ namespace ItemEditor
         private string? _name { get; set; }
         public string? VarName { get => RequiredB != null ? (_name ?? "") + " *" : _name; set => _name = value ?? ""; }
         public object? VarValue { get; set; }
-        public string? RegexVarValue { get {
+        public string? RegexVarValue
+        {
+            get
+            {
                 var culture = CultureInfo.InvariantCulture;
                 return VarValue switch
                 {
@@ -38,7 +41,8 @@ namespace ItemEditor
                     null => null,
                     _ => VarValue.ToString()
                 };
-            } }
+            }
+        }
         public object? VarRealValue { get; set; }
         public object? VarRealName { get; set; }
         public object? VarType { get; set; }
@@ -117,6 +121,30 @@ namespace ItemEditor
             {typeof(int), s => {return (s, int.TryParse(s.ToString(),  out _) ); } },
             {typeof(long), s => {return (s, long.TryParse(s.ToString(), out _) ); } }
         };
+
+        private static async Task<object?> AwaitFuncResult(Func<object, object?> func, object arg)
+        {
+            object? result = func.Invoke(arg);
+            if (result is Task task)
+            {
+                await task.ConfigureAwait(false);
+                var taskType = task.GetType();
+                if (taskType.IsGenericType)
+                {
+                    return taskType.GetProperty("Result")?.GetValue(task);
+                }
+                return null;
+            }
+            return result;
+        }
+
+        private static async Task<object> GetAsyncResult(Task task)
+        {
+            await task.ConfigureAwait(false);
+            var type = task.GetType();
+            return type.GetProperty("Result")?.GetValue(task) ?? new List<string>();
+        }
+
         public ItemEditorPage(object firstElm, Dictionary<string, Func<object, object?>> bindingFunctions, string pageTitle = "", Action? end = null)
         {
             InitializeComponent();
@@ -124,60 +152,59 @@ namespace ItemEditor
             this.bindingFunctions = bindingFunctions;
             this.firstElm = firstElm;
             this.end = end;
-            if (bindingFunctions.TryGetValue("setSaveButtonText", out Func<object, object?>? btnTxtFunc)){
-                var res = btnTxtFunc.Invoke("Sauvegarder");
-                string? buttonText;
-                if (res is Task task)
-                    buttonText = (string?)GetAsyncResult(task).Result;
-                else
-                    buttonText = (string?)res;
-                
-                SaveButton.Content = buttonText ?? "Sauvegarder";
-            }
-            object[] attrs = firstElm.GetType().GetCustomAttributes(true);
-            Type tp = firstElm.GetType().IsGenericType ? firstElm.GetType().GetGenericTypeDefinition() : typeof(string);
-            if (firstElm.GetType().IsGenericType && (tp == typeof(ICollection) || tp == typeof(IList) || tp == typeof(List<>)))
-            {
-                // Get the inner object type
-                Type innerType = firstElm.GetType().GetGenericArguments()[0];
-                attrs = innerType.GetCustomAttributes(true);
-                PopulateMappersICollection();
-            }
-            else
-            {
-                PopulateMappersClass();
-            }
 
-            foreach (object attr in attrs)
-            {
-                if (attr is CustomDescriptionAttribute descriptionAttribute)
-                {
-                    PageTitle.Text = descriptionAttribute.Description;
-                }
-                if (attr is FlagsAttribute flagsAttribute)
-                {
-                    isEnumWithFlag = true;
-                }
-            }
-            BindItemsControl();
-
-
-
-
-            /*
-             ------------------------------------------------------------------------------------
-             ------------------------------------------------------------------------------------
-             --------------------------------- START THEME-ING --------------------------------
-             ------------------------------------------------------------------------------------
-             ------------------------------------------------------------------------------------
-             */
-
-
-
-            // Listen for system theme changes
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             Application.Current.Exit += OnExit;
             ApplyTheme(IsSystemDarkTheme());
+
+            this.Loaded += async (s, e) => await InitializeAsync();
+        }
+
+        private async Task InitializeAsync()
+        {
+            if (firstElmMapper.Count > 0) return;
+
+            try
+            {
+                if (bindingFunctions.TryGetValue("setSaveButtonText", out var btnTxtFunc))
+                {
+                    object? res = await AwaitFuncResult(btnTxtFunc, "Sauvegarder");
+                    SaveButton.Content = (res as string) ?? "Sauvegarder";
+                }
+
+                Type tp = firstElm.GetType().IsGenericType ? firstElm.GetType().GetGenericTypeDefinition() : typeof(string);
+                object[] attrs;
+
+                if (firstElm.GetType().IsGenericType && (tp == typeof(ICollection) || tp == typeof(IList) || tp == typeof(List<>)))
+                {
+                    Type innerType = firstElm.GetType().GetGenericArguments()[0];
+                    attrs = innerType.GetCustomAttributes(true);
+                    await PopulateMappersICollectionAsync();
+                }
+                else
+                {
+                    attrs = firstElm.GetType().GetCustomAttributes(true);
+                    await PopulateMappersClassAsync();
+                }
+
+                foreach (object attr in attrs)
+                {
+                    if (attr is CustomDescriptionAttribute descriptionAttribute)
+                    {
+                        PageTitle.Text = descriptionAttribute.Description;
+                    }
+                    if (attr is FlagsAttribute flagsAttribute)
+                    {
+                        isEnumWithFlag = true;
+                    }
+                }
+
+                BindItemsControl();
+            }
+            catch
+            {
+                // ignored
+            }
         }
 
         private void OnExit(object sender, ExitEventArgs e)
@@ -187,13 +214,9 @@ namespace ItemEditor
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
-            // Check if the theme preference changed
             if (e.Category == UserPreferenceCategory.General)
             {
-                Dispatcher.BeginInvoke(() =>
-                {
-                    ApplyTheme(IsSystemDarkTheme());
-                });
+                Dispatcher.BeginInvoke(() => ApplyTheme(IsSystemDarkTheme()));
             }
         }
 
@@ -207,7 +230,7 @@ namespace ItemEditor
             }
             catch
             {
-                return false; // Default to light theme if unable to determine
+                return false;
             }
         }
 
@@ -224,7 +247,6 @@ namespace ItemEditor
             var targetTheme = isDarkTheme ? "DarkTheme" : "LightTheme";
             var themeResources = (ResourceDictionary)Resources[targetTheme];
 
-            // Apply theme colors to main resource dictionary
             foreach (var key in themeResources.Keys)
             {
                 Resources[key] = themeResources[key];
@@ -236,34 +258,10 @@ namespace ItemEditor
             ApplyTheme(toDarkTheme);
         }
 
-        /*
-         ------------------------------------------------------------------------------------
-         ------------------------------------------------------------------------------------
-         --------------------------------- END  OF THEME-ING --------------------------------
-         ------------------------------------------------------------------------------------
-         ------------------------------------------------------------------------------------
-         */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-        private void PopulateMappersICollection()
+        private async Task PopulateMappersICollectionAsync()
         {
             AddEntry.Tag = "Button";
             IList ICollectionObjs = (IList)firstElm;
-            // Get the inner object type
             Type innerType = firstElm.GetType().GetGenericArguments()[0];
 
             if (innerType.Name == "String")
@@ -272,29 +270,24 @@ namespace ItemEditor
                 firstElm = ICollectionObjs;
                 innerType = typeof(PrimaryStringWrapper);
                 bindingFunctions["postProcessingFunction"] = UnWrapStringWrapper;
-
             }
+
             if (ICollectionObjs.Count == 0)
             {
-                // Create an instance of the inner object type
                 try
                 {
-                    object? instance = instance = Activator.CreateInstance(innerType);
+                    object? instance = Activator.CreateInstance(innerType);
                     _ = ICollectionObjs.Add(instance ?? throw new Exception());
                     firstElm = ICollectionObjs;
-
                 }
-                catch
-                {
-                }
+                catch { }
             }
+
             int count = 0;
             foreach (object? obj in ICollectionObjs)
             {
-
                 countVarMappersPerInstance = 0;
-                // Populate clientMapper
-                addToMapper(obj, count);
+                await AddToMapperAsync(obj, count);
                 firstElmMapper[^1].RemoveButton = "Button";
                 count++;
             }
@@ -309,22 +302,20 @@ namespace ItemEditor
             return obj ?? "";
         }
 
-        private void PopulateMappersClass()
+        private async Task PopulateMappersClassAsync()
         {
-            // Populate clientMapper
-            addToMapper(firstElm, -1);
+            await AddToMapperAsync(firstElm, -1);
         }
 
-        private void addToMapper(object? obj, int index)
+        private async Task AddToMapperAsync(object? obj, int index)
         {
-
             MemberInfo[] clientMethods = obj?.GetType().GetMembers(BindingFlags.Public | BindingFlags.Static) ?? [];
             PropertyInfo[] clientProperties = obj?.GetType().GetProperties() ?? [];
-            addToMapperLoop(obj, index, clientMethods);
-            addToMapperLoop(obj, index, clientProperties);
-        }   
+            await AddToMapperLoopAsync(obj, index, clientMethods);
+            await AddToMapperLoopAsync(obj, index, clientProperties);
+        }
 
-        private void addToMapperLoop(object? obj, int index, dynamic props)
+        private async Task AddToMapperLoopAsync(object? obj, int index, dynamic props)
         {
             bool propsIsMember = props.GetType() == typeof(MemberInfo[]);
             foreach (dynamic prop in props)
@@ -355,7 +346,6 @@ namespace ItemEditor
                                 varMapper.VarValue = att.DefaultState;
                                 varMapper.SecretVal = att.DefaultState;
                             }
-
                             try
                             {
                                 selectionDefault = Convert.ToInt64(att.DefaultState);
@@ -385,8 +375,10 @@ namespace ItemEditor
                             break;
                     }
                 }
+
                 string namespaceStr = propsIsMember ? "System" : prop.PropertyType.Namespace ?? "System";
                 Type tp = propsIsMember ? prop.DeclaringType : prop.PropertyType.IsGenericType ? prop.PropertyType.GetGenericTypeDefinition() : typeof(string);
+
                 if (varMapper.VarName != null)
                 {
                     if (propsIsMember || prop.PropertyType == typeof(bool))
@@ -400,35 +392,26 @@ namespace ItemEditor
                                 varMapper.VarRealValue = (int)res;
                             }
                         }
-                        
                         varMapper.VarType = "Boolean";
                     }
-                    else if (selectionVariables != "" && bindingFunctions.TryGetValue(selectionVariables, out Func<object, object?>? fetchFunc))
+                    else if (selectionVariables != "" && bindingFunctions.TryGetValue(selectionVariables, out var fetchFunc))
                     {
-                        object resultObj = "";
+                        object? resultObj = await AwaitFuncResult(fetchFunc, firstElm) ?? new List<string>();
+                        IList tempList = resultObj as IList ?? new List<object>();
+
                         Dictionary<object, string>? dic = [];
                         if (!nestedResult.TryGetValue(fetchFunc.Method.Name, out dic))
                         {
                             dic = [];
-                            resultObj = fetchFunc.Invoke(firstElm) ?? new List<string>();
-                            IList tempList;
-                            if (resultObj is Task task)
-                                tempList = (IList)GetAsyncResult(task).Result;
-                            else
-                                tempList = (IList)resultObj;
-
                             for (int i = 0; i < tempList.Count; i++)
                             {
-                                if (dic.ContainsKey(tempList[i]??""))
-                                {
-                                    continue;
-                                }
-
-                                dic.Add(tempList[i]??"", tempList[i]?.ToString() ?? "ERR NO TEXT");
+                                object key = tempList[i] ?? "";
+                                if (dic.ContainsKey(key)) continue;
+                                dic.Add(key, key?.ToString() ?? "ERR NO TEXT");
                             }
-
                             nestedResult[fetchFunc.Method.Name] = dic;
                         }
+
                         varMapper.VarType = "Selection";
                         List<object> keys = dic.Keys.ToList();
                         List<string> values = dic.Values.ToList();
@@ -441,23 +424,19 @@ namespace ItemEditor
                         keys.Insert(0, -2);
                         values.Insert(0, "Aucune");
 
-                        bool selectedF = bindingFunctions.TryGetValue(varMapper.VarRealName + "_selected_selector_value", out Func<object, object?>? selectedFunc);
+                        bool selectedF = bindingFunctions.TryGetValue(varMapper.VarRealName + "_selected_selector_value", out var selectedFunc);
                         KeyValuePair<object, object> kvp = new(values, varMapper.VarValue);
 
                         long indx = 0;
                         if (selectedF)
                         {
-                            var funcResult = selectedFunc?.Invoke(kvp);
-
-                            if (funcResult is Task task2)
-                                indx = (long?)GetAsyncResult(task2).Result??0;
-                            else
-                                indx = (long?)funcResult??0;
+                            object? funcResult = await AwaitFuncResult(selectedFunc, kvp);
+                            indx = (long?)funcResult ?? 0;
                         }
                         else
                             indx = values.IndexOf(varMapper.VarValue?.ToString() ?? "");
 
-                        Type? innerType = keys.Count> 1 ? keys[1]?.GetType() ?? null : null;
+                        Type? innerType = keys.Count > 1 ? keys[1]?.GetType() ?? null : null;
                         if (indx == -1 && varMapper.VarValue != null && innerType != null)
                         {
                             if (varMapper.VarValue.GetType() == innerType)
@@ -485,7 +464,8 @@ namespace ItemEditor
                                     keys.Add(varMapper.VarValue);
                                     values.Add((string?)varMapper.VarValue.GetType().GetProperties().FirstOrDefault(x => x.PropertyType == typeof(string))?.GetValue(varMapper.VarValue) ?? "");
                                 }
-                            } else
+                            }
+                            else
                             {
                                 PropertyInfo[] k = props;
                                 var existing = k.FirstOrDefault(p => p.GetCustomAttribute(typeof(KeyAttribute), false) != null);
@@ -493,7 +473,7 @@ namespace ItemEditor
                                 {
                                     try
                                     {
-                                        object? instance = instance = Activator.CreateInstance(innerType);
+                                        object? instance = Activator.CreateInstance(innerType);
                                         PropertyInfo[] selectedProps = innerType.GetProperties() ?? [];
                                         bool foundIDProp = false;
                                         bool foundDescProp = false;
@@ -531,12 +511,12 @@ namespace ItemEditor
                                 }
                             }
                         }
+
                         varMapper.VarValue = indx == -1 ? selectionDefault.ToString() : indx.ToString();
                         varMapper.SecretVal = indx == -1 ? selectionDefault.ToString() : indx.ToString();
 
                         varMapper.selectionIndexes = keys;
                         varMapper.SelectionOptions = values;
-
                     }
                     else if (varMapper.VarType?.ToString() == "FolderSelection")
                     {
@@ -551,22 +531,16 @@ namespace ItemEditor
                         varMapper.VarType = "Button";
                         varMapper.EditFunc = AddICollectionButton_Click;
                     }
+
                     firstElmMapper.Add(varMapper);
                     countVarMappersPerInstance++;
                 }
             }
+
             if (firstElmMapper.Count > 0)
             {
                 firstElmMapper[^1].LastB = true;
             }
-        }
-
-        private static async Task<object> GetAsyncResult(Task task)
-        {
-            await task;
-
-            var type = task.GetType();
-            return type.GetProperty("Result")?.GetValue(task) ?? new List<string>();
         }
 
         private void BindItemsControl()
@@ -579,7 +553,7 @@ namespace ItemEditor
             NavigationService.GoBack();
         }
 
-        private void SaveButton_Click(object sender, RoutedEventArgs e)
+        private async void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             bool validIteration = true;
             Type tp = firstElm.GetType().IsGenericType ? firstElm.GetType().GetGenericTypeDefinition() : typeof(string);
@@ -662,8 +636,6 @@ namespace ItemEditor
                                         {
                                             x.SetValue(obj1, mapper.VarValue?.ToString());
                                         }
-
-                                        return;
                                     });
                                 }
                                 property.SetValue(ICollectionObjs?[countCopy], Convert.ChangeType(obj1, property.PropertyType, culture));
@@ -681,9 +653,8 @@ namespace ItemEditor
                             {
                                 bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                 if (((isAnInt2 && resultingInt2 != -2) || !isAnInt2) && ICollectionObjs != null)
-                                        ICollectionObjs[countCopy] = mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0);
-                            
-                        }
+                                    ICollectionObjs[countCopy] = mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0);
+                            }
                             else if (resultingInt == -1)
                             {
                                 ICollectionObjs?[countCopy]?.GetType()?.GetProperties().ToList().ForEach(x =>
@@ -692,8 +663,6 @@ namespace ItemEditor
                                     {
                                         x.SetValue(ICollectionObjs?[countCopy], mapper.VarValue?.ToString());
                                     }
-
-                                    return;
                                 });
                             }
                             continue;
@@ -713,12 +682,10 @@ namespace ItemEditor
                                 property.SetValue(ICollectionObjs?[countCopy], Convert.ChangeType(resultingVal.Item1, property.PropertyType, culture));
                             }
                         }
-
                     }
                 }
-                // Get the inner object type
-                Type innerType = firstElm.GetType().GetGenericArguments()[0];
 
+                Type innerType = firstElm.GetType().GetGenericArguments()[0];
                 if (ICollectionObjs?.Count == 1 && (ICollectionObjs[0]?.Equals(Activator.CreateInstance(innerType)) ?? false))
                 {
                     ICollectionObjs.Clear();
@@ -750,7 +717,7 @@ namespace ItemEditor
                     PropertyInfo? property = firstElm?.GetType().GetProperty(mapper.VarRealName?.ToString() ?? "");
                     if (mapper.VarValue == null || (mapper.VarValue is string && string.IsNullOrEmpty(mapper.VarValue as string)) || (mapper.VarValue is not string && mapper.VarValue is not int && mapper.VarValue == Activator.CreateInstance(mapper.VarValue?.GetType() ?? typeof(string))))
                     {
-                        if ((mapper.RequiredB != null && (string)(mapper.VarType ?? "") != "Button") || (mapper.RequiredB != null&& property?.GetValue(firstElm) == null))
+                        if ((mapper.RequiredB != null && (string)(mapper.VarType ?? "") != "Button") || (mapper.RequiredB != null && property?.GetValue(firstElm) == null))
                         {
                             mapper.RequiredErrorDescriptor = mapper.RequiredB.ErrorMessage ?? "Obligatoire";
                             mapper.Required = "#FFE41212";
@@ -763,10 +730,10 @@ namespace ItemEditor
                     {
                         mapper.RequiredErrorDescriptor = mapper.RequiredRegex.ErrorMessage ?? "problème Format : " + mapper.RequiredRegex.Pattern;
                         mapper.Required = "#FFE41212";
-                            validIteration = false;
-                            continue;
+                        validIteration = false;
+                        continue;
                     }
-                    
+
                     if (property != null)
                     {
                         string namespaceStr = property.PropertyType.Namespace ?? "System";
@@ -780,12 +747,8 @@ namespace ItemEditor
 
                                 if (bindingFunctions.TryGetValue(mapper.VarRealName + "_value_cast", out var func))
                                 {
-                                     var res = func.Invoke(mapper.VarValue ?? "");
-
-                                    if (res is Task task)
-                                        obj1 = GetAsyncResult(task).Result;
-                                    else
-                                        obj1 = res;
+                                    object? res = await AwaitFuncResult(func, mapper.VarValue ?? "");
+                                    obj1 = res;
                                 }
                                 else if (mapper.VarValue is string && obj1?.GetType() == typeof(string) && !isAnInt)
                                 {
@@ -807,8 +770,6 @@ namespace ItemEditor
                                         {
                                             x.SetValue(obj1, mapper.VarValue?.ToString());
                                         }
-
-                                        return;
                                     });
                                 }
                                 if (property.PropertyType.GetTypeInfo().IsEnum)
@@ -820,7 +781,6 @@ namespace ItemEditor
                         }
                         if (property.PropertyType.IsGenericType && (tp == typeof(ICollection<>) || tp == typeof(ICollection<>)))
                         {
-
                             bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
                             if (!isAnInt)
                             {
@@ -841,11 +801,8 @@ namespace ItemEditor
                             bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
                             if (bindingFunctions.TryGetValue(mapper.VarRealName + "_value_cast", out var func))
                             {
-                                var res = func.Invoke(mapper.VarValue ?? "");
-                                if (res is Task task)
-                                    property.SetValue(firstElm, GetAsyncResult(task).Result);
-                                else
-                                    property.SetValue(firstElm, res);
+                                object? res = await AwaitFuncResult(func, mapper.VarValue ?? "");
+                                property.SetValue(firstElm, res);
                             }
                             else if (mapper.VarValue is string && !isAnInt)
                             {
@@ -867,8 +824,6 @@ namespace ItemEditor
                                     {
                                         x.SetValue(firstElm, mapper.VarValue?.ToString());
                                     }
-
-                                    return;
                                 });
                             }
                             continue;
@@ -890,11 +845,11 @@ namespace ItemEditor
                     }
                     else if (mapper.VarRealValue != null && ((bool?)mapper.VarValue ?? false))
                     {
-                        firstElm = (int)firstElm!  | (int?)mapper.VarRealValue ??0;
+                        firstElm = (int)firstElm! | (int?)mapper.VarRealValue ?? 0;
                     }
                 }
-
             }
+
             if (!validIteration)
             {
                 ClientControl.ItemsSource = new List<string>();
@@ -902,26 +857,23 @@ namespace ItemEditor
                 return;
             }
 
-            if (bindingFunctions.TryGetValue("postProcessingFunction", out Func<object, object?>? postProcessingFunction))
+            if (bindingFunctions.TryGetValue("postProcessingFunction", out var postProcessingFunction))
             {
-                var res = postProcessingFunction.Invoke(firstElm ?? "") ?? "";
-                if (res is Task task)
-                    firstElm = GetAsyncResult(task).Result;
-                else
+                object? res = await AwaitFuncResult(postProcessingFunction, firstElm ?? "");
+                if (res != null)
                     firstElm = res;
             }
-            if (bindingFunctions.TryGetValue("saveFunction", out Func<object, object?>? saveFunc))
+
+            if (bindingFunctions.TryGetValue("saveFunction", out var saveFunc))
             {
-                var res = saveFunc.Invoke(firstElm ?? "");
-                if (res is Task task)
-                    task.Wait();
+                object? res = await AwaitFuncResult(saveFunc, firstElm ?? "");
             }
 
             end?.Invoke();
             NavigationService.GoBack();
         }
 
-        private void AddICollectionButton_Click(object sender, RoutedEventArgs e)
+        private async void AddICollectionButton_Click(object sender, RoutedEventArgs e)
         {
             Button btn = (Button)sender;
             string? tag = btn.CommandParameter?.ToString();
@@ -938,17 +890,14 @@ namespace ItemEditor
                     instanceDic["saveFunction"] = MergeICollectionEntry;
                     object obj = prop.GetValue(firstElm) ?? Activator.CreateInstance(propType) ?? "";
 
-                    bindingFunctions.TryGetValue(prop.Name + "_interceptor", out Func<object, object?>? func);
+                    bindingFunctions.TryGetValue(prop.Name + "_interceptor", out var func);
                     if (func == null)
                     {
                         NavigationService.Content = (object)new ItemEditorPage(obj, instanceDic, prop.Name, null);
                         return;
                     }
-                    var res = func.Invoke(obj) ?? "";
-                    if (res is Task task)
-                        res = GetAsyncResult(task).Result;
-
-                    NavigationService.Content = new ItemEditorPage(res, instanceDic, prop.Name, null);
+                    object? res = await AwaitFuncResult(func, obj);
+                    NavigationService.Content = new ItemEditorPage(res ?? obj, instanceDic, prop.Name, null);
                 }
             }
         }
@@ -971,21 +920,16 @@ namespace ItemEditor
                 {
                     x.Reference--;
                 }
-
                 return x;
             });
             if (tag < ICollectionObjs.Count)
             {
                 ICollectionObjs.RemoveAt(tag);
-                // Get the inner object type
                 Type innerType = firstElm.GetType().GetGenericArguments()[0];
-
-
                 if (ICollectionObjs?.Count == 1 && (ICollectionObjs[0]?.Equals(Activator.CreateInstance(innerType)) ?? false))
                 {
                     ICollectionObjs.Clear();
                 }
-
                 firstElm = ICollectionObjs ?? firstElm;
             }
         }
@@ -994,7 +938,6 @@ namespace ItemEditor
         {
             Button btn = (Button)sender;
             int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-
             foreach (VarMapper x in firstElmMapper)
             {
                 if (x.ID == tag)
@@ -1012,7 +955,6 @@ namespace ItemEditor
         {
             Button btn = (Button)sender;
             int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-
             foreach (VarMapper x in firstElmMapper)
             {
                 if (x.ID == tag)
@@ -1032,9 +974,7 @@ namespace ItemEditor
         private void CallFuncButton_Click(object sender, RoutedEventArgs e)
         {
             Button btn = (Button)sender;
-
             int tag = int.Parse(btn.ToolTip?.ToString() ?? throw new Exception("This is mandatory, you cannot skip this exception CallFuncButton_Click"));
-
             foreach (VarMapper x in firstElmMapper)
             {
                 if (x.ID == tag)
@@ -1043,35 +983,32 @@ namespace ItemEditor
                 }
             }
         }
+
         private void AddICollectionEntryButton_Click(object sender, RoutedEventArgs e)
         {
-            // Get the inner object type
             Type innerType = firstElm.GetType().GetGenericArguments()[0];
-
-            // Create an instance of the inner object type
             try
             {
                 object? instance = Activator.CreateInstance(innerType);
-
                 IList ICollectionObjs = (IList)firstElm;
                 _ = ICollectionObjs.Add(instance ?? throw new Exception());
                 firstElm = ICollectionObjs;
                 countVarMappersPerInstance = 0;
-                addToMapper(instance, firstElmMapper.Last().Reference + 1);
+                _ = AddToMapperAsync(instance, firstElmMapper.Last().Reference + 1);
                 firstElmMapper[^1].RemoveButton = "Button";
             }
-            catch
-            {
-            }
+            catch { }
         }
 
         private object? MergeICollectionEntry(object obj)
         {
-            if (bindingFunctions.TryGetValue(tempPropertyName + "_interceptor_end", out Func<object, object?>? func))
+            if (bindingFunctions.TryGetValue(tempPropertyName + "_interceptor_end", out var func))
             {
                 object? res = func.Invoke(obj);
                 if (res is Task task)
-                    res = GetAsyncResult(task).Result;
+                {
+                    return task;
+                }
                 if (res != null)
                 {
                     _ = res.GetType();
@@ -1087,6 +1024,7 @@ namespace ItemEditor
                 }
                 return obj;
             }
+
             Type type = firstElm.GetType();
             PropertyInfo? prop = type.GetProperty(tempPropertyName);
             Type propType = obj.GetType().IsGenericType ? obj.GetType().GetGenericTypeDefinition() : obj.GetType();
@@ -1118,56 +1056,31 @@ namespace ItemEditor
             return obj;
         }
 
-        private void ImporterButton_Click(object sender, RoutedEventArgs e)
+        private async void ImporterButton_Click(object sender, RoutedEventArgs e)
         {
-
             Button btn = (Button)sender;
             int tag = int.Parse(btn.Tag?.ToString() ?? "0");
             VarMapper? importer = firstElmMapper.FirstOrDefault(x => x.ID == tag);
-            if (importer == null)
-            {
-                return;
-            }
+            if (importer == null) return;
 
             VarMapper? reference = firstElmMapper.FirstOrDefault(y => y.ID == int.Parse(importer.VarValue?.ToString() ?? "0"));
-            if (reference == null || !bindingFunctions.TryGetValue(reference.VarRealName + "_Importer", out Func<object, object?>? importerFunc))
-            {
-                return;
-            }
+            if (reference == null || !bindingFunctions.TryGetValue(reference.VarRealName + "_Importer", out var importerFunc)) return;
 
-            object? res = Task.Run(async () =>
-            {
-                object? result = importerFunc.Invoke(reference?.VarValue ?? "");
-
-                if (result is Task task)
-                {
-                    // 2. Await the task properly to get the actual value (e.g., the Product or null)
-                    await task;
-
-                    // 3. Extract the Result property from the completed task
-                    var taskType = task.GetType();
-                    if (taskType.IsGenericType)
-                    {
-                        return taskType.GetProperty("Result")?.GetValue(task);
-                    }
-                }
-                return result;
-            }).GetAwaiter().GetResult();
-
+            object? res = await AwaitFuncResult(importerFunc, reference?.VarValue ?? "");
             if (res == null)
             {
-
                 foreach (VarMapper x in firstElmMapper)
                 {
                     if (x.ID == reference?.ID)
                     {
                         x.VarValue = "Erreur, veuillez réessayer";
                     }
-                };
+                }
                 ClientControl.ItemsSource = new List<string>();
                 ClientControl.ItemsSource = firstElmMapper;
                 return;
             }
+
             Type type = res.GetType();
             foreach (string importerVal in importer.SelectionOptions)
             {
@@ -1178,13 +1091,12 @@ namespace ItemEditor
                     {
                         if (x.Reference == importer.Reference && x.VarRealName?.ToString() == importerVal)
                         {
-
                             Type tp = firstElm.GetType().IsGenericType ? firstElm.GetType().GetGenericTypeDefinition() : typeof(string);
                             if (firstElm.GetType().IsGenericType && (tp == typeof(ICollection) || tp == typeof(IList) || tp == typeof(List<>)))
                             {
                                 IList? ICollectionObjs = prop.GetValue(firstElm) == null ? (IList?)Activator.CreateInstance(prop.PropertyType) : (IList?)prop.GetValue(firstElm);
                                 IList? collection1 = (IList?)prop.GetValue(res);
-                                foreach (object? y in collection1 ?? ((IList)new List()))
+                                foreach (object? y in collection1 ?? ((IList)new List<object>()))
                                 {
                                     _ = (ICollectionObjs?.Add(y));
                                 }
@@ -1196,7 +1108,7 @@ namespace ItemEditor
                             }
                         }
                     }
-                };
+                }
             }
             ClientControl.ItemsSource = new List<string>();
             ClientControl.ItemsSource = firstElmMapper;
@@ -1236,16 +1148,12 @@ namespace ItemEditor
                 int newLength = secretVal.Length;
 
                 textBox.TextChanged -= TextBox_TextChanged;
-
-                // Store caret position before we modify anything
                 int caretIndex = textBox.CaretIndex;
-
                 bool hasAdditions = false;
                 bool hasRemovals = false;
                 int changeStart = -1;
                 int addedCount = 0;
                 int removedCount = 0;
-
                 foreach (TextChange change in e.Changes)
                 {
                     if (change.AddedLength > 0)
@@ -1265,7 +1173,6 @@ namespace ItemEditor
                 if (hasRemovals && hasAdditions)
                 {
                     string addedText = secretVal.Substring(changeStart, addedCount);
-
                     realValue = realValue.Remove(changeStart, removedCount);
                     realValue = realValue.Insert(changeStart, addedText);
                 }
@@ -1280,18 +1187,14 @@ namespace ItemEditor
                 }
 
                 vmp.VarValue = realValue;
-
-                // Update the display with asterisks
                 textBox.Text = new string('*', realValue.Length);
-
-                // Restore caret position
                 textBox.CaretIndex = Math.Min(caretIndex, textBox.Text.Length);
-
                 textBox.TextChanged += TextBox_TextChanged;
             }
             else
                 vmp.VarValue = secretVal;
-            if(vmp.RequiredRegex != null)
+
+            if (vmp.RequiredRegex != null)
             {
                 if (!vmp.RequiredRegex.IsValid(vmp.RegexVarValue))
                 {
@@ -1327,15 +1230,12 @@ namespace ItemEditor
 
             if (e.Key == Key.Tab)
             {
-                // Check if the focused element is the non-navigable item
                 if (Keyboard.FocusedElement is ScrollViewer)
                 {
-                    // Move focus to the next item
-                    e.Handled = true; // Prevent the default tab behavior
+                    e.Handled = true;
                     MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                 }
             }
         }
     }
 }
-
