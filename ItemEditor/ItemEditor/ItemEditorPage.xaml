@@ -240,9 +240,9 @@
                                     BorderThickness="1"
                                     BorderBrush="{DynamicResource ItemEditorTextBoxBorderColor}"
                                     CornerRadius="4"/>
-                                        <ScrollViewer Margin="4,6,4,6" SnapsToDevicePixels="True">
-                                            <StackPanel IsItemsHost="True" 
-                                           KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        <ScrollViewer Margin="4,6,4,6" SnapsToDevicePixels="True"
+                                                      CanContentScroll="True" Focusable="False">
+                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
                                         </ScrollViewer>
                                     </Grid>
                                 </Popup>
@@ -386,7 +386,14 @@
                                                          DropDownOpened="ComboBox_DropDownOpened"
                                                          Loaded="ComboBox_Loaded"
                                                          TextBoxBase.TextChanged="ComboBoxFilter_TextChanged"
-                                                         Height="40"/>
+                                                         Height="40">
+                                                    <ComboBox.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <VirtualizingStackPanel VirtualizingPanel.IsVirtualizing="True"
+                                                                                    VirtualizingPanel.VirtualizationMode="Recycling"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ComboBox.ItemsPanel>
+                                                </ComboBox>
 
                                                 <TextBox Text="{Binding VarValue, UpdateSourceTrigger=PropertyChanged}"
                                                         Tag="{Binding Editable}"

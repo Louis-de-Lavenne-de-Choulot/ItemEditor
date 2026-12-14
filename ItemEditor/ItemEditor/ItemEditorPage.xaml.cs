@@ -1106,6 +1106,7 @@ namespace ItemEditor
         }
 
         private bool _updatingComboBox = false;
+        private bool _dropDownOpenedFromTyping = false;
 
         private void ComboBox_Loaded(object sender, RoutedEventArgs e)
         {
@@ -1178,28 +1179,35 @@ namespace ItemEditor
             if (_updatingComboBox) return;
             if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
 
-            if (!cb.IsDropDownOpen && cb.SelectedItem != null && string.Equals(cb.Text, cb.SelectedItem.ToString(), StringComparison.Ordinal))
-            {
-                vm.SelectionFilter = "";
-            }
-            else
-            {
-                vm.SelectionFilter = cb.Text ?? "";
-            }
+            string newFilter = !cb.IsDropDownOpen && cb.SelectedItem != null
+                && string.Equals(cb.Text, cb.SelectedItem.ToString(), StringComparison.Ordinal)
+                ? ""
+                : cb.Text ?? "";
 
+            ApplySelectionFilter(cb, vm, newFilter);
+
+            if (!cb.IsDropDownOpen && !string.IsNullOrEmpty(vm.SelectionFilter))
+            {
+                _dropDownOpenedFromTyping = true;
+                cb.IsDropDownOpen = true;
+            }
+        }
+
+        private static void ApplySelectionFilter(ComboBox cb, VarMapper vm, string newFilter)
+        {
+            if (string.Equals(vm.SelectionFilter, newFilter, StringComparison.Ordinal)) return;
+
+            vm.SelectionFilter = newFilter;
             if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
                 view.Refresh();
-            if (!cb.IsDropDownOpen && !string.IsNullOrEmpty(vm.SelectionFilter))
-                cb.IsDropDownOpen = true;
         }
 
         private void ComboBox_DropDownClosed(object sender, object e)
         {
             if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
 
-            vm.SelectionFilter = "";
-            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
-                view.Refresh();
+            _dropDownOpenedFromTyping = false;
+            ApplySelectionFilter(cb, vm, "");
 
             _updatingComboBox = true;
             try
@@ -1217,10 +1225,14 @@ namespace ItemEditor
             if (sender is not ComboBox cb || !cb.IsEditable) return;
             if (cb.Template.FindName("PART_EditableTextBox", cb) is not TextBox editBox) return;
 
+            bool openedFromTyping = _dropDownOpenedFromTyping;
+            _dropDownOpenedFromTyping = false;
+
             cb.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
                 editBox.Focus();
-                editBox.SelectAll();
+                if (!openedFromTyping)
+                    editBox.SelectAll();
             }));
         }
 
