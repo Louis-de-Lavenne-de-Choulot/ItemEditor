@@ -1133,6 +1133,7 @@ namespace ItemEditor
             if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is not CollectionView view) return;
             view.Filter = o =>
             {
+                if (ReferenceEquals(o, cb.SelectedItem)) return true;
                 string filterText = cb.DataContext is VarMapper mapper ? mapper.SelectionFilter : "";
                 if (string.IsNullOrEmpty(filterText)) return true;
                 return (o?.ToString() ?? "").IndexOf(filterText, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -1149,9 +1150,15 @@ namespace ItemEditor
             {
                 if (cb.ItemsSource is ICollection<string> options)
                 {
-                    int fullIndex = cb.Items.Count == options.Count && cb.SelectedIndex >= 0
-                        ? cb.SelectedIndex
-                        : IndexOfOption(options, cb.Text);
+                    int fullIndex = cb.SelectedItem != null
+                        ? IndexOfOption(options, cb.SelectedItem.ToString())
+                        : -1;
+                    if (fullIndex < 0)
+                    {
+                        fullIndex = cb.Items.Count == options.Count && cb.SelectedIndex >= 0
+                            ? cb.SelectedIndex
+                            : IndexOfOption(options, cb.Text);
+                    }
                     if (fullIndex >= 0)
                     {
                         if (vm.Editable && fullIndex == 1)
@@ -1231,7 +1238,9 @@ namespace ItemEditor
             cb.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
             {
                 editBox.Focus();
-                if (!openedFromTyping)
+                if (openedFromTyping)
+                    editBox.Select(editBox.Text.Length, 0);
+                else
                     editBox.SelectAll();
             }));
         }
