@@ -68,7 +68,7 @@
                 <Style.Triggers>
                     <MultiDataTrigger>
                         <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding Path=SelectedIndex, ElementName=ChoiceBox}" Value="0"/>
+                            <Condition Binding="{Binding Path=SelectedIndex, ElementName=ChoiceBox}" Value="1"/>
                             <Condition Binding="{Binding Path=Visibility, ElementName=ChoiceBox}" Value="Visible"/>
                             <Condition Binding="{Binding Path=Tag, RelativeSource={RelativeSource Self}}" Value="True"/>
                         </MultiDataTrigger.Conditions>
@@ -375,7 +375,8 @@
                                                        FontSize="16" 
                                                        Height="44" />
 
-                                                <ComboBox Tag="{Binding VarType}"
+                                                <ComboBox x:Name="ChoiceBox"
+                                                         Tag="{Binding VarType}"
                                                          IsEditable="True"
                                                          IsTextSearchEnabled="False"
                                                          ItemsSource="{Binding SelectionOptions}"
@@ -385,11 +386,10 @@
                                                          TextBoxBase.TextChanged="ComboBoxFilter_TextChanged"
                                                          Height="40"/>
 
-                                                <TextBox Text="{Binding VarValue}" 
-                                                        Tag="{Binding Editable}" 
+                                                <TextBox Text="{Binding VarValue, UpdateSourceTrigger=PropertyChanged}"
+                                                        Tag="{Binding Editable}"
                                                         FontSize="15"
-                                                        Style="{StaticResource NewSelectionElm}" 
-                                                        TextChanged="ComboBox_TextChanged" 
+                                                        Style="{StaticResource NewSelectionElm}"
                                                         TextWrapping="Wrap"/>
 
                                                 <CheckBox IsChecked="{Binding VarValue}" 
