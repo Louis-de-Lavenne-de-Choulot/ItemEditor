@@ -1138,6 +1138,24 @@ namespace ItemEditor
                 if (string.IsNullOrEmpty(filterText)) return true;
                 return (o?.ToString() ?? "").IndexOf(filterText, StringComparison.OrdinalIgnoreCase) >= 0;
             };
+
+            if (cb.Template.FindName("PART_EditableTextBox", cb) is TextBox editBox)
+                editBox.GotKeyboardFocus += EditBox_GotKeyboardFocus;
+        }
+
+        private void EditBox_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (_updatingComboBox) return;
+            if (sender is not TextBox editBox || editBox.TemplatedParent is not ComboBox cb) return;
+            if (cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+            if (!string.IsNullOrEmpty(editBox.Text)) return;
+
+            ApplySelectionFilter(cb, vm, "");
+            if (!cb.IsDropDownOpen)
+            {
+                _dropDownOpenedFromTyping = true;
+                cb.IsDropDownOpen = true;
+            }
         }
 
         private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1186,17 +1204,40 @@ namespace ItemEditor
             if (_updatingComboBox) return;
             if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
 
-            string newFilter = !cb.IsDropDownOpen && cb.SelectedItem != null
-                && string.Equals(cb.Text, cb.SelectedItem.ToString(), StringComparison.Ordinal)
-                ? ""
-                : cb.Text ?? "";
+            string searchText = cb.Text ?? "";
 
-            ApplySelectionFilter(cb, vm, newFilter);
+            bool isSelectionEcho = cb.SelectedItem != null
+                && string.Equals(searchText, cb.SelectedItem.ToString(), StringComparison.Ordinal);
 
-            if (!cb.IsDropDownOpen && !string.IsNullOrEmpty(vm.SelectionFilter))
+            if (cb.SelectedItem != null && !isSelectionEcho)
             {
-                _dropDownOpenedFromTyping = true;
-                cb.IsDropDownOpen = true;
+                _updatingComboBox = true;
+                try
+                {
+                    cb.SelectedIndex = -1;
+                    cb.Text = searchText;
+                    if (cb.Template.FindName("PART_EditableTextBox", cb) is TextBox editBox)
+                        editBox.CaretIndex = editBox.Text.Length;
+                }
+                finally
+                {
+                    _updatingComboBox = false;
+                }
+            }
+
+            ApplySelectionFilter(cb, vm, searchText);
+
+            if (!cb.IsDropDownOpen)
+            {
+                bool editBoxFocused = cb.Template.FindName("PART_EditableTextBox", cb) is TextBox focusedBox
+                    && Keyboard.FocusedElement == focusedBox;
+                bool shouldOpen = !string.IsNullOrEmpty(vm.SelectionFilter)
+                    || (string.IsNullOrEmpty(cb.Text) && editBoxFocused);
+                if (shouldOpen)
+                {
+                    _dropDownOpenedFromTyping = true;
+                    cb.IsDropDownOpen = true;
+                }
             }
         }
 
