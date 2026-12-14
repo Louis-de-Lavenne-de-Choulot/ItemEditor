@@ -1264,7 +1264,7 @@ namespace ItemEditor
         {
             if (cb.Parent is not Panel panel) return;
             if (panel.Children.OfType<TextBox>().FirstOrDefault(t => t.Tag is true) is not TextBox customBox) return;
-            customBox.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(customBox.Focus));
+            customBox.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => customBox.Focus()));
         }
 
         private static bool IsCustomSelectionValue(VarMapper mapper, bool isAnInt, int resultingInt)
