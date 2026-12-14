@@ -1120,6 +1120,8 @@ namespace ItemEditor
                     bool isIndex = int.TryParse(current, out int idx);
                     bool isCustomEntry = vm.Editable && !string.IsNullOrEmpty(current) && !isIndex;
                     cb.SelectedIndex = isCustomEntry ? 1 : isIndex ? idx : -1;
+                    if (cb.SelectedItem != null)
+                        cb.Text = cb.SelectedItem.ToString();
                 }
             }
             finally
@@ -1194,9 +1196,44 @@ namespace ItemEditor
         private void ComboBox_DropDownClosed(object sender, object e)
         {
             if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+
             vm.SelectionFilter = "";
             if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
                 view.Refresh();
+
+            _updatingComboBox = true;
+            try
+            {
+                cb.Text = ResolveDisplayedText(cb, vm);
+            }
+            finally
+            {
+                _updatingComboBox = false;
+            }
+        }
+
+        private void ComboBox_DropDownOpened(object sender, object e)
+        {
+            if (sender is not ComboBox cb || !cb.IsEditable) return;
+            if (cb.Template.FindName("PART_EditableTextBox", cb) is not TextBox editBox) return;
+
+            cb.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                editBox.Focus();
+                editBox.SelectAll();
+            }));
+        }
+
+        private static string ResolveDisplayedText(ComboBox cb, VarMapper vm)
+        {
+            if (cb.SelectedItem != null)
+                return cb.SelectedItem.ToString() ?? "";
+
+            if (int.TryParse(vm.VarValue?.ToString(), out int idx)
+                && idx >= 0 && idx < vm.SelectionOptions.Count)
+                return vm.SelectionOptions.ElementAt(idx);
+
+            return "";
         }
 
         private static int IndexOfOption(ICollection<string> options, string? text)

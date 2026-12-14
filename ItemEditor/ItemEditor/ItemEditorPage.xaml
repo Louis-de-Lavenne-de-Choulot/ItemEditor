@@ -217,7 +217,7 @@
                                       HorizontalAlignment="Left" />
                                 <TextBox x:Name="PART_EditableTextBox"
                              Style="{x:Null}" 
-                             HorizontalAlignment="Left" 
+                             HorizontalAlignment="Stretch" 
                              VerticalAlignment="Center" 
                              Margin="10,8,30,8"
                              Focusable="True" 
@@ -250,6 +250,7 @@
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsEditable" Value="True">
                                     <Setter TargetName="ContentSite" Property="Visibility" Value="Hidden"/>
+                                    <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -382,6 +383,7 @@
                                                          ItemsSource="{Binding SelectionOptions}"
                                                          SelectionChanged="ComboBox_SelectionChanged"
                                                          DropDownClosed="ComboBox_DropDownClosed"
+                                                         DropDownOpened="ComboBox_DropDownOpened"
                                                          Loaded="ComboBox_Loaded"
                                                          TextBoxBase.TextChanged="ComboBoxFilter_TextChanged"
                                                          Height="40"/>
