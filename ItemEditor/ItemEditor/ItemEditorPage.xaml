@@ -247,6 +247,11 @@
                                     </Grid>
                                 </Popup>
                             </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsEditable" Value="True">
+                                    <Setter TargetName="ContentSite" Property="Visibility" Value="Hidden"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
@@ -352,7 +357,6 @@
 
                                                 <TextBox Text="{Binding SecretVal}" 
                                                         Tag="{Binding VarType}" 
-                                                        ToolTip="{Binding .}" 
                                                         FontSize="15"
                                                         TextChanged="TextBox_TextChanged" 
                                                         Loaded="TextBox_Loaded" 
@@ -361,7 +365,6 @@
                                                 <Button Tag="{Binding VarType}" 
                                                        Content="Y aller" 
                                                        CommandParameter="{Binding VarRealName}"
-                                                       ToolTip="{Binding ID}" 
                                                        Click="CallFuncButton_Click" 
                                                        Height="40"/>
 
@@ -372,9 +375,14 @@
                                                        FontSize="16" 
                                                        Height="44" />
 
-                                                <ComboBox Tag="{Binding VarType}" 
-                                                         SelectedIndex="{Binding VarValue}" 
-                                                         ItemsSource="{Binding SelectionOptions}" 
+                                                <ComboBox Tag="{Binding VarType}"
+                                                         IsEditable="True"
+                                                         IsTextSearchEnabled="False"
+                                                         ItemsSource="{Binding SelectionOptions}"
+                                                         SelectionChanged="ComboBox_SelectionChanged"
+                                                         DropDownClosed="ComboBox_DropDownClosed"
+                                                         Loaded="ComboBox_Loaded"
+                                                         TextBoxBase.TextChanged="ComboBoxFilter_TextChanged"
                                                          Height="40"/>
 
                                                 <TextBox Text="{Binding VarValue}" 

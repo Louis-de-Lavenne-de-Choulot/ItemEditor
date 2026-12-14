@@ -74,6 +74,7 @@ namespace ItemEditor
             set => Last = value ? "Y" : "";
         }
         public Visibility DropdownVisibility { get; set; } = Visibility.Collapsed;
+        public string SelectionFilter { get; set; } = "";
         public VarMapper()
         {
             LastB = false;
@@ -936,51 +937,36 @@ namespace ItemEditor
 
         private void FolderSelectButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
+                Microsoft.Win32.OpenFolderDialog dlg = new();
+                if (dlg.ShowDialog() == true)
                 {
-                    Microsoft.Win32.OpenFolderDialog dlg = new();
-                    if (dlg.ShowDialog() == true)
-                    {
-                        x.VarValue = dlg.FolderName;
-                    }
+                    mapper.VarValue = dlg.FolderName;
                 }
             }
         }
 
         private void FileSelectButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
+                Microsoft.Win32.OpenFileDialog dlg = new()
                 {
-                    Microsoft.Win32.OpenFileDialog dlg = new()
-                    {
-                        Filter = "All (*.*)|*.*"
-                    };
-                    if (dlg.ShowDialog() == true)
-                    {
-                        x.VarValue = dlg.FileName;
-                    }
+                    Filter = "All (*.*)|*.*"
+                };
+                if (dlg.ShowDialog() == true)
+                {
+                    mapper.VarValue = dlg.FileName;
                 }
             }
         }
 
         private void CallFuncButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? throw new Exception("This is mandatory, you cannot skip this exception CallFuncButton_Click"));
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
-                {
-                    x.EditFunc?.Invoke(sender, e);
-                }
+                mapper.EditFunc?.Invoke(sender, e);
             }
         }
 
@@ -1120,6 +1106,97 @@ namespace ItemEditor
             textBox.Visibility = (bool)textBox.Tag == false || (int.TryParse(textBox.Text, out int id) && id != 0) ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        private bool _updatingComboBox = false;
+
+        private void ComboBox_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ComboBox cb || cb.ItemsSource == null) return;
+
+            _updatingComboBox = true;
+            try
+            {
+                cb.SelectedIndex = int.TryParse(cb.DataContext is VarMapper vm ? vm.VarValue?.ToString() : null, out int idx) ? idx : -1;
+            }
+            finally
+            {
+                _updatingComboBox = false;
+            }
+
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is not CollectionView view) return;
+            view.Filter = o =>
+            {
+                string filterText = cb.DataContext is VarMapper mapper ? mapper.SelectionFilter : "";
+                if (string.IsNullOrEmpty(filterText)) return true;
+                return (o?.ToString() ?? "").IndexOf(filterText, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+        }
+
+        private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingComboBox) return;
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm) return;
+
+            _updatingComboBox = true;
+            try
+            {
+                if (cb.ItemsSource is ICollection<string> options)
+                {
+                    int fullIndex = cb.Items.Count == options.Count && cb.SelectedIndex >= 0
+                        ? cb.SelectedIndex
+                        : IndexOfOption(options, cb.Text);
+                    if (fullIndex >= 0)
+                    {
+                        vm.VarValue = fullIndex.ToString();
+                        vm.SecretVal = fullIndex.ToString();
+                    }
+                }
+            }
+            finally
+            {
+                _updatingComboBox = false;
+            }
+        }
+
+        private void ComboBoxFilter_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_updatingComboBox) return;
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+
+            if (!cb.IsDropDownOpen && cb.SelectedItem != null && string.Equals(cb.Text, cb.SelectedItem.ToString(), StringComparison.Ordinal))
+            {
+                vm.SelectionFilter = "";
+            }
+            else
+            {
+                vm.SelectionFilter = cb.Text ?? "";
+            }
+
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
+                view.Refresh();
+            if (!cb.IsDropDownOpen && !string.IsNullOrEmpty(vm.SelectionFilter))
+                cb.IsDropDownOpen = true;
+        }
+
+        private void ComboBox_DropDownClosed(object sender, object e)
+        {
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+            vm.SelectionFilter = "";
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
+                view.Refresh();
+        }
+
+        private static int IndexOfOption(ICollection<string> options, string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return -1;
+            int i = 0;
+            foreach (string option in options)
+            {
+                if (string.Equals(option, text, StringComparison.OrdinalIgnoreCase)) return i;
+                i++;
+            }
+            return -1;
+        }
+
         public class SelectedItemsConverter : IValueConverter
         {
             public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
@@ -1138,7 +1215,7 @@ namespace ItemEditor
         {
             TextBox textBox = (TextBox)sender;
             string secretVal = textBox.Text;
-            VarMapper vmp = (VarMapper)textBox.ToolTip;
+            VarMapper vmp = (VarMapper)textBox.DataContext;
             if (vmp.VarValue is null)
                 vmp.VarValue = "";
             if (vmp.Secret)
@@ -1226,7 +1303,11 @@ namespace ItemEditor
         private void Page_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
+            {
+                if (IsKeyboardFocusInComboBox())
+                    return;
                 SaveButton_Click(sender, new());
+            }
 
             if (e.Key == Key.Tab)
             {
@@ -1236,6 +1317,21 @@ namespace ItemEditor
                     MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                 }
             }
+        }
+
+        private static bool IsKeyboardFocusInComboBox()
+        {
+            DependencyObject? current = Keyboard.FocusedElement as DependencyObject;
+            while (current != null)
+            {
+                if (current is ComboBox or ComboBoxItem)
+                    return true;
+                DependencyObject? parent = current is Visual || current is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : null;
+                current = parent ?? LogicalTreeHelper.GetParent(current);
+            }
+            return false;
         }
     }
 }
