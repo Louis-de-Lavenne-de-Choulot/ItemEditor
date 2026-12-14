@@ -14,6 +14,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
+using System.Windows.Threading;
 using System.Xml.Linq;
 
 namespace ItemEditor
@@ -74,6 +75,7 @@ namespace ItemEditor
             set => Last = value ? "Y" : "";
         }
         public Visibility DropdownVisibility { get; set; } = Visibility.Collapsed;
+        public string SelectionFilter { get; set; } = "";
         public VarMapper()
         {
             LastB = false;
@@ -616,11 +618,12 @@ namespace ItemEditor
                             {
                                 object? obj1 = Activator.CreateInstance(property.PropertyType);
                                 bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
-                                if (mapper.VarValue is string && !isAnInt)
+                                bool customText = IsCustomSelectionValue(mapper, isAnInt, resultingInt);
+                                if (customText)
                                 {
                                     obj1 = mapper.VarValue;
                                 }
-                                else if (resultingInt >= 0)
+                                else if (resultingInt >= 0 && resultingInt < mapper.selectionIndexes.Count)
                                 {
                                     bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                     if ((isAnInt2 && resultingInt2 != -2) || !isAnInt2)
@@ -645,11 +648,12 @@ namespace ItemEditor
                         else if (mapper.VarType?.ToString() == "Selection")
                         {
                             bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
-                            if (mapper.VarValue is string && !isAnInt)
+                            bool customText = IsCustomSelectionValue(mapper, isAnInt, resultingInt);
+                            if (customText)
                             {
                                 property.SetValue(ICollectionObjs?[countCopy], mapper.VarValue);
                             }
-                            else if (resultingInt >= 0)
+                            else if (resultingInt >= 0 && resultingInt < mapper.selectionIndexes.Count)
                             {
                                 bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                 if (((isAnInt2 && resultingInt2 != -2) || !isAnInt2) && ICollectionObjs != null)
@@ -750,11 +754,11 @@ namespace ItemEditor
                                     object? res = await AwaitFuncResult(func, mapper.VarValue ?? "");
                                     obj1 = res;
                                 }
-                                else if (mapper.VarValue is string && obj1?.GetType() == typeof(string) && !isAnInt)
+                                else if (obj1?.GetType() == typeof(string) && IsCustomSelectionValue(mapper, isAnInt, resultingInt))
                                 {
                                     obj1 = mapper.VarValue;
                                 }
-                                else if (resultingInt >= 0)
+                                else if (resultingInt >= 0 && resultingInt < mapper.selectionIndexes.Count)
                                 {
                                     bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                     if ((isAnInt2 && resultingInt2 != -2) || !isAnInt2)
@@ -782,11 +786,12 @@ namespace ItemEditor
                         if (property.PropertyType.IsGenericType && (tp == typeof(ICollection<>) || tp == typeof(ICollection<>)))
                         {
                             bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
-                            if (!isAnInt)
+                            bool customText = IsCustomSelectionValue(mapper, isAnInt, resultingInt);
+                            if (customText)
                             {
                                 property.SetValue(firstElm, mapper.VarValue);
                             }
-                            else
+                            else if (resultingInt >= 0 && resultingInt < mapper.selectionIndexes.Count)
                             {
                                 bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                 if ((isAnInt2 && resultingInt2 != -2) || !isAnInt2)
@@ -799,16 +804,17 @@ namespace ItemEditor
                         if (mapper.VarType?.ToString() == "Selection")
                         {
                             bool isAnInt = int.TryParse(mapper.VarValue?.ToString() ?? "", out int resultingInt);
+                            bool customText = IsCustomSelectionValue(mapper, isAnInt, resultingInt);
                             if (bindingFunctions.TryGetValue(mapper.VarRealName + "_value_cast", out var func))
                             {
                                 object? res = await AwaitFuncResult(func, mapper.VarValue ?? "");
                                 property.SetValue(firstElm, res);
                             }
-                            else if (mapper.VarValue is string && !isAnInt)
+                            else if (customText)
                             {
                                 property.SetValue(firstElm, mapper.VarValue);
                             }
-                            else if (resultingInt >= 0)
+                            else if (resultingInt >= 0 && resultingInt < mapper.selectionIndexes.Count)
                             {
                                 bool isAnInt2 = int.TryParse(mapper.selectionIndexes.ElementAt((Index?)resultingInt ?? 0).ToString(), out int resultingInt2);
                                 if ((isAnInt2 && resultingInt2 != -2) || !isAnInt2)
@@ -936,51 +942,36 @@ namespace ItemEditor
 
         private void FolderSelectButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
+                Microsoft.Win32.OpenFolderDialog dlg = new();
+                if (dlg.ShowDialog() == true)
                 {
-                    Microsoft.Win32.OpenFolderDialog dlg = new();
-                    if (dlg.ShowDialog() == true)
-                    {
-                        x.VarValue = dlg.FolderName;
-                    }
+                    mapper.VarValue = dlg.FolderName;
                 }
             }
         }
 
         private void FileSelectButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? "0");
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
+                Microsoft.Win32.OpenFileDialog dlg = new()
                 {
-                    Microsoft.Win32.OpenFileDialog dlg = new()
-                    {
-                        Filter = "All (*.*)|*.*"
-                    };
-                    if (dlg.ShowDialog() == true)
-                    {
-                        x.VarValue = dlg.FileName;
-                    }
+                    Filter = "All (*.*)|*.*"
+                };
+                if (dlg.ShowDialog() == true)
+                {
+                    mapper.VarValue = dlg.FileName;
                 }
             }
         }
 
         private void CallFuncButton_Click(object sender, RoutedEventArgs e)
         {
-            Button btn = (Button)sender;
-            int tag = int.Parse(btn.ToolTip?.ToString() ?? throw new Exception("This is mandatory, you cannot skip this exception CallFuncButton_Click"));
-            foreach (VarMapper x in firstElmMapper)
+            if (sender is FrameworkElement { DataContext: VarMapper mapper })
             {
-                if (x.ID == tag)
-                {
-                    x.EditFunc?.Invoke(sender, e);
-                }
+                mapper.EditFunc?.Invoke(sender, e);
             }
         }
 
@@ -1114,10 +1105,123 @@ namespace ItemEditor
             ClientControl.ItemsSource = firstElmMapper;
         }
 
-        private void ComboBox_TextChanged(object sender, TextChangedEventArgs e)
+        private bool _updatingComboBox = false;
+
+        private void ComboBox_Loaded(object sender, RoutedEventArgs e)
         {
-            TextBox textBox = (TextBox)sender;
-            textBox.Visibility = (bool)textBox.Tag == false || (int.TryParse(textBox.Text, out int id) && id != 0) ? Visibility.Collapsed : Visibility.Visible;
+            if (sender is not ComboBox cb || cb.ItemsSource == null) return;
+
+            _updatingComboBox = true;
+            try
+            {
+                if (cb.DataContext is VarMapper vm)
+                {
+                    string? current = vm.VarValue?.ToString();
+                    bool isIndex = int.TryParse(current, out int idx);
+                    bool isCustomEntry = vm.Editable && !string.IsNullOrEmpty(current) && !isIndex;
+                    cb.SelectedIndex = isCustomEntry ? 1 : isIndex ? idx : -1;
+                }
+            }
+            finally
+            {
+                _updatingComboBox = false;
+            }
+
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is not CollectionView view) return;
+            view.Filter = o =>
+            {
+                string filterText = cb.DataContext is VarMapper mapper ? mapper.SelectionFilter : "";
+                if (string.IsNullOrEmpty(filterText)) return true;
+                return (o?.ToString() ?? "").IndexOf(filterText, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+        }
+
+        private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingComboBox) return;
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm) return;
+
+            _updatingComboBox = true;
+            try
+            {
+                if (cb.ItemsSource is ICollection<string> options)
+                {
+                    int fullIndex = cb.Items.Count == options.Count && cb.SelectedIndex >= 0
+                        ? cb.SelectedIndex
+                        : IndexOfOption(options, cb.Text);
+                    if (fullIndex >= 0)
+                    {
+                        if (vm.Editable && fullIndex == 1)
+                        {
+                            vm.VarValue = "";
+                            vm.SecretVal = "";
+                            FocusCustomSelectionTextBox(cb);
+                        }
+                        else
+                        {
+                            vm.VarValue = fullIndex.ToString();
+                            vm.SecretVal = fullIndex.ToString();
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _updatingComboBox = false;
+            }
+        }
+
+        private void ComboBoxFilter_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_updatingComboBox) return;
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+
+            if (!cb.IsDropDownOpen && cb.SelectedItem != null && string.Equals(cb.Text, cb.SelectedItem.ToString(), StringComparison.Ordinal))
+            {
+                vm.SelectionFilter = "";
+            }
+            else
+            {
+                vm.SelectionFilter = cb.Text ?? "";
+            }
+
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
+                view.Refresh();
+            if (!cb.IsDropDownOpen && !string.IsNullOrEmpty(vm.SelectionFilter))
+                cb.IsDropDownOpen = true;
+        }
+
+        private void ComboBox_DropDownClosed(object sender, object e)
+        {
+            if (sender is not ComboBox cb || cb.DataContext is not VarMapper vm || cb.ItemsSource == null) return;
+            vm.SelectionFilter = "";
+            if (CollectionViewSource.GetDefaultView(cb.ItemsSource) is CollectionView view)
+                view.Refresh();
+        }
+
+        private static int IndexOfOption(ICollection<string> options, string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return -1;
+            int i = 0;
+            foreach (string option in options)
+            {
+                if (string.Equals(option, text, StringComparison.OrdinalIgnoreCase)) return i;
+                i++;
+            }
+            return -1;
+        }
+
+        private static void FocusCustomSelectionTextBox(ComboBox cb)
+        {
+            if (cb.Parent is not Panel panel) return;
+            if (panel.Children.OfType<TextBox>().FirstOrDefault(t => t.Tag is true) is not TextBox customBox) return;
+            customBox.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(customBox.Focus));
+        }
+
+        private static bool IsCustomSelectionValue(VarMapper mapper, bool isAnInt, int resultingInt)
+        {
+            return mapper.VarValue is string
+                && (!isAnInt || resultingInt < 0 || resultingInt >= mapper.selectionIndexes.Count);
         }
 
         public class SelectedItemsConverter : IValueConverter
@@ -1138,7 +1242,7 @@ namespace ItemEditor
         {
             TextBox textBox = (TextBox)sender;
             string secretVal = textBox.Text;
-            VarMapper vmp = (VarMapper)textBox.ToolTip;
+            VarMapper vmp = (VarMapper)textBox.DataContext;
             if (vmp.VarValue is null)
                 vmp.VarValue = "";
             if (vmp.Secret)
@@ -1226,7 +1330,11 @@ namespace ItemEditor
         private void Page_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)
+            {
+                if (IsKeyboardFocusInComboBox())
+                    return;
                 SaveButton_Click(sender, new());
+            }
 
             if (e.Key == Key.Tab)
             {
@@ -1236,6 +1344,21 @@ namespace ItemEditor
                     MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                 }
             }
+        }
+
+        private static bool IsKeyboardFocusInComboBox()
+        {
+            DependencyObject? current = Keyboard.FocusedElement as DependencyObject;
+            while (current != null)
+            {
+                if (current is ComboBox or ComboBoxItem)
+                    return true;
+                DependencyObject? parent = current is Visual || current is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : null;
+                current = parent ?? LogicalTreeHelper.GetParent(current);
+            }
+            return false;
         }
     }
 }
